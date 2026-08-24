@@ -25,8 +25,8 @@ final class PhotoLibrary {
         photos.indices.contains(currentIndex) ? photos[currentIndex] : nil
     }
 
-    var rejectedCount: Int {
-        photos.filter { $0.status == .rejected }.count
+    func count(for status: PhotoStatus) -> Int {
+        photos.filter { $0.status == status }.count
     }
 
     func loadFolder(_ url: URL) {
@@ -79,12 +79,12 @@ final class PhotoLibrary {
         }
     }
 
-    func moveRejectedToSubfolder() -> Result<Int, Error> {
+    func move(status: PhotoStatus, toSubfolder folderName: String) -> Result<Int, Error> {
         guard let folderURL else { return .success(0) }
-        let rejected = photos.filter { $0.status == .rejected }
-        guard !rejected.isEmpty else { return .success(0) }
+        let matching = photos.filter { $0.status == status }
+        guard !matching.isEmpty else { return .success(0) }
 
-        let destFolder = folderURL.appendingPathComponent("Rejected")
+        let destFolder = folderURL.appendingPathComponent(folderName)
         do {
             try FileManager.default.createDirectory(at: destFolder, withIntermediateDirectories: true)
         } catch {
@@ -94,7 +94,7 @@ final class PhotoLibrary {
         var movedFilenames: Set<String> = []
         var failedFilenames: [String] = []
 
-        for item in rejected {
+        for item in matching {
             let destURL = Self.uniqueDestination(for: destFolder.appendingPathComponent(item.filename))
             do {
                 try FileManager.default.moveItem(at: item.url, to: destURL)

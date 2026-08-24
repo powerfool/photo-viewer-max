@@ -1,13 +1,41 @@
 import SwiftUI
 import AppKit
 
+private enum MoveTarget: Identifiable {
+    case rejected
+    case flagged
+
+    var id: Self { self }
+
+    var status: PhotoStatus {
+        switch self {
+        case .rejected: return .rejected
+        case .flagged: return .flagged
+        }
+    }
+
+    var folderName: String {
+        switch self {
+        case .rejected: return "Rejected"
+        case .flagged: return "Highlights"
+        }
+    }
+
+    var label: String {
+        switch self {
+        case .rejected: return "rejected"
+        case .flagged: return "flagged"
+        }
+    }
+}
+
 struct PhotoBrowserView: View {
     @Bindable var library: PhotoLibrary
     let zoom: ZoomController
     let onChangeFolder: () -> Void
 
     @State private var keyMonitor: Any?
-    @State private var showMoveConfirmation = false
+    @State private var pendingMove: MoveTarget?
     @State private var moveResultMessage: String?
     @State private var moveErrorMessage: String?
 
@@ -34,12 +62,19 @@ struct PhotoBrowserView: View {
         .onChange(of: library.currentIndex) { _, _ in preloadNeighbors() }
         .onAppear { preloadNeighbors() }
         .confirmationDialog(
-            "Move \(library.rejectedCount) rejected photo(s) to 'Rejected'?",
-            isPresented: $showMoveConfirmation,
+            pendingMove.map {
+                "Move \(library.count(for: $0.status)) \($0.label) photo(s) to '\($0.folderName)'?"
+            } ?? "",
+            isPresented: Binding(
+                get: { pendingMove != nil },
+                set: { if !$0 { pendingMove = nil } }
+            ),
             titleVisibility: .visible
         ) {
-            Button("Move", role: .destructive, action: performMove)
-            Button("Cancel", role: .cancel) {}
+            if let target = pendingMove {
+                Button("Move", role: .destructive) { performMove(target) }
+            }
+            Button("Cancel", role: .cancel) { pendingMove = nil }
         }
         .alert(
             "Couldn't move all photos",
@@ -68,20 +103,29 @@ struct PhotoBrowserView: View {
                 Text("\(library.currentIndex + 1) / \(library.photos.count)")
                     .foregroundStyle(.secondary)
             }
-            Button("Move Rejected…") {
-                showMoveConfirmation = true
+            Menu("Move…") {
+                Button("Move Rejected…") {
+                    pendingMove = .rejected
+                }
+                .disabled(library.count(for: .rejected) == 0)
+
+                Button("Move Flagged…") {
+                    pendingMove = .flagged
+                }
+                .disabled(library.count(for: .flagged) == 0)
             }
-            .disabled(library.rejectedCount == 0)
+            .disabled(library.count(for: .rejected) == 0 && library.count(for: .flagged) == 0)
+            .fixedSize()
         }
         .padding(.horizontal)
         .padding(.vertical, 8)
         .background(.bar)
     }
 
-    private func performMove() {
-        switch library.moveRejectedToSubfolder() {
+    private func performMove(_ target: MoveTarget) {
+        switch library.move(status: target.status, toSubfolder: target.folderName) {
         case .success(let count):
-            moveResultMessage = "Moved \(count) photo(s) to Rejected"
+            moveResultMessage = "Moved \(count) photo(s) to \(target.folderName)"
             Task {
                 try? await Task.sleep(nanoseconds: 3_000_000_000)
                 moveResultMessage = nil
@@ -89,6 +133,7 @@ struct PhotoBrowserView: View {
         case .failure(let error):
             moveErrorMessage = error.localizedDescription
         }
+        pendingMove = nil
     }
 
     private func preloadNeighbors() {
